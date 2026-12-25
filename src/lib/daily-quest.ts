@@ -210,19 +210,19 @@ async function emit(kind: string, date: string, title: string, body: string, url
   return true;
 }
 
-export async function notifyDailyQuest() {
+export async function notifyDailyQuest(date?: string) {
   const profile = await getProfile();
   const settings = await getSettings();
-  if (settings.notificationPaused) return;
-  const local = localDate(profile.timezone);
+  const local = date ?? localDate(profile.timezone);
   const state = await evaluateDailyQuest(local);
+  if (settings.notificationPaused) return;
   const now = new Date();
-  const { resolvedDay, canNotifyAt } = await import("./schedule");
-  const dayPlan = await resolvedDay(local, profile.timezone);
-  const parts = (await import("./time")).zonedParts(now, profile.timezone);
-  const hhmm = `${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
-  if (!canNotifyAt(dayPlan, hhmm)) return;
+  const { canSendNow } = await import("./notify");
+  if (!(await canSendNow())) return;
 
+  const { resolvedDay } = await import("./schedule");
+  const dayPlan = await resolvedDay(local, profile.timezone);
+  const today = localDate(profile.timezone);
   const morning = zonedDate(local, dayPlan.questOpen || settings.dailyQuestMorning || "07:30", profile.timezone);
   const deadline = new Date(state.deadline);
   const reminderAt = new Date(deadline.getTime() - settings.dailyQuestReminderMinutes * 60_000);
@@ -232,7 +232,7 @@ export async function notifyDailyQuest() {
     const list = state.items.map((item) => item.label).join(", ");
     await emit("daily_morning", local, "QUEST", `Daily quest: ${list}. Finish before ${deadlineLabel}.`, "/quests");
   }
-  if (now >= reminderAt && now < deadline && state.status === "open" && !state.complete) {
+  if (local === today && now >= reminderAt && now < deadline && state.status === "open" && !state.complete) {
     await emit(
       "daily_reminder",
       local,

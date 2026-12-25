@@ -63,7 +63,8 @@ import {
   weeklyReview,
 } from "@/lib/domain";
 import { fail, ok, readJson } from "@/lib/http";
-import { acknowledge, dispatchDue, pendingPopups, queueTestNotification } from "@/lib/notify";
+import { acknowledge, pendingPopups, queueTestNotification } from "@/lib/notify";
+import { runCron } from "@/lib/cron";
 import { removeSubscription, saveSubscription, sendPush, vapidPublicKey } from "@/lib/push";
 import { getProfile } from "@/lib/settings";
 
@@ -111,31 +112,7 @@ async function handle(request: Request, slug: string[]) {
       throw Object.assign(new Error("Unauthorized"), { status: 401 });
     }
     await ensureDb();
-    const result = await dispatchDue();
-    const profile = await getProfile();
-    const weekday = new Intl.DateTimeFormat("en-US", { timeZone: profile.timezone, weekday: "short" }).format(new Date());
-    if (weekday === "Sun") {
-      const report = await weeklyReview(false);
-      const { sendPush } = await import("@/lib/push");
-      const { pendingProgression } = await import("@/lib/progression");
-      await sendPush({
-        title: "WEEKLY REPORT",
-        body: "The Sunday system report is ready.",
-        url: "/review",
-        tag: "lifeos-weekly",
-      });
-      const pending = await pendingProgression();
-      if (pending.length > 0) {
-        await sendPush({
-          title: "LEVEL UP",
-          body: "A quest target can rise. Accept or leave it.",
-          url: "/review",
-          tag: "lifeos-levelup",
-        });
-      }
-      return ok({ ...result, report: true, week: report, progression: pending.length });
-    }
-    return ok(result);
+    return ok(await runCron());
   }
 
   if (path === "push/vapid" && method === "GET") {

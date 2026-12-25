@@ -2,7 +2,8 @@ import { query } from "./db";
 import { sendPush } from "./push";
 import { inQuietHours, levelsForIntensity, shouldFirmRemind } from "./rules";
 import { getProfile, getSettings } from "./settings";
-import { localDate, zonedDate, zonedParts } from "./time";
+import { addDays, localDate, zonedDate, zonedParts } from "./time";
+import { hhmmFromMinutes, quietPlacement } from "./cron-window";
 
 function sqlDay(value: unknown) {
   if (value instanceof Date) return value.toISOString().slice(0, 10);
@@ -28,10 +29,9 @@ function anchorMinutes(level: number, shiftEndHour: number | null) {
   return { 1: 7 * 60 + 30, 2: 9 * 60 + 30, 3: 12 * 60, 4: 21 * 60 + 30 }[level] ?? 12 * 60;
 }
 
-export async function scheduleToday() {
+export async function scheduleDay(date: string) {
   const profile = await getProfile();
   const settings = await getSettings();
-  const date = localDate(profile.timezone);
   const shifts = await query<{ end_at: string | null; extended_duty: boolean; critical_interruption: boolean }>(
     "select end_at, extended_duty, critical_interruption from shifts where local_date = $1 order by created_at desc limit 1",
     [date],
@@ -54,24 +54,28 @@ export async function scheduleToday() {
     [date],
   );
 
+  const { resolvedDay, nextNotifyTime } = await import("./schedule");
   const levels = levelsForIntensity(settings.notificationIntensity);
   for (const log of logs) {
     if (!["pending", "in_progress", "rescheduled"].includes(log.status)) continue;
     for (const level of levels) {
       if (level > 1 && !shouldFirmRemind(log.category, emergency, extended)) continue;
-      let minutes = anchorMinutes(level, shiftEndHour);
-      if (inQuietHours(minutes, settings.quietHoursStart, settings.quietHoursEnd)) {
-        const end = settings.quietHoursEnd;
-        const [eh, em] = end.split(":").map(Number);
-        minutes = eh * 60 + em;
+      const placedQuiet = quietPlacement(
+        anchorMinutes(level, shiftEndHour),
+        settings.quietHoursStart,
+        settings.quietHoursEnd,
+      );
+      const placeDate = addDays(date, placedQuiet.dayOffset);
+      const dayPlan = await resolvedDay(placeDate, profile.timezone);
+      const raw = hhmmFromMinutes(placedQuiet.minutes);
+      let placed = nextNotifyTime(dayPlan, raw);
+      let whenDate = placeDate;
+      if (!placed) {
+        whenDate = addDays(placeDate, 1);
+        const nextPlan = await resolvedDay(whenDate, profile.timezone);
+        placed = nextNotifyTime(nextPlan, nextPlan.questOpen) ?? nextPlan.questOpen;
       }
-      const { resolvedDay, nextNotifyTime } = await import("./schedule");
-      const dayPlan = await resolvedDay(date, profile.timezone);
-      const raw = `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
-      const placed = nextNotifyTime(dayPlan, raw) ?? dayPlan.questOpen;
-      const hh = placed.slice(0, 2);
-      const mm = placed.slice(3, 5);
-      const when = zonedDate(date, `${hh}:${mm}`, profile.timezone);
+      const when = zonedDate(whenDate, placed, profile.timezone);
       const copy = LEVEL_COPY[level](log.name);
       await query(
         `insert into notifications (commitment_id, local_date, level, title, body, scheduled_for)
@@ -83,21 +87,49 @@ export async function scheduleToday() {
   }
 }
 
-export async function dispatchDue() {
+export async function scheduleToday() {
+  const profile = await getProfile();
+  await scheduleDay(localDate(profile.timezone));
+}
+
+async function nextAllowedInstant(from: Date) {
   const profile = await getProfile();
   const settings = await getSettings();
-  if (settings.notificationPaused) return { sent: 0, skipped: "paused" };
+  const { resolvedDay, canNotifyAt } = await import("./schedule");
+  const plans = new Map<string, Awaited<ReturnType<typeof resolvedDay>>>();
+  for (let step = 0; step <= 48 * 60; step += 1) {
+    const candidate = new Date(from.getTime() + step * 60_000);
+    const parts = zonedParts(candidate, profile.timezone);
+    const minutes = parts.hour * 60 + parts.minute;
+    if (inQuietHours(minutes, settings.quietHoursStart, settings.quietHoursEnd)) continue;
+    let plan = plans.get(parts.date);
+    if (!plan) {
+      plan = await resolvedDay(parts.date, profile.timezone);
+      plans.set(parts.date, plan);
+    }
+    const hhmm = hhmmFromMinutes(minutes);
+    if (canNotifyAt(plan, hhmm)) return candidate;
+  }
+  return new Date(from.getTime() + 60 * 60_000);
+}
 
-  await scheduleToday();
-  const { notifyDailyQuest } = await import("./daily-quest");
-  await notifyDailyQuest();
+export async function canSendNow(critical = false) {
+  if (critical) return true;
+  const profile = await getProfile();
+  const settings = await getSettings();
   const now = new Date();
   const parts = zonedParts(now, profile.timezone);
-  const nowMin = parts.hour * 60 + parts.minute;
-  const hhmm = `${String(parts.hour).padStart(2, "0")}:${String(parts.minute).padStart(2, "0")}`;
-  const { resolvedDay, canNotifyAt, isCriticalTitle } = await import("./schedule");
+  const minutes = parts.hour * 60 + parts.minute;
+  if (inQuietHours(minutes, settings.quietHoursStart, settings.quietHoursEnd)) return false;
+  const { resolvedDay, canNotifyAt } = await import("./schedule");
   const dayPlan = await resolvedDay(localDate(profile.timezone), profile.timezone);
-  const quiet = inQuietHours(nowMin, settings.quietHoursStart, settings.quietHoursEnd) || !canNotifyAt(dayPlan, hhmm);
+  const hhmm = hhmmFromMinutes(minutes);
+  return canNotifyAt(dayPlan, hhmm);
+}
+
+export async function dispatchDue() {
+  const settings = await getSettings();
+  if (settings.notificationPaused) return { sent: 0, deferred: 0, skipped: "paused" };
 
   const due = await query<{
     id: string;
@@ -112,11 +144,12 @@ export async function dispatchDue() {
      where sent_at is null
        and scheduled_for <= now()
        and (snoozed_until is null or snoozed_until <= now())
-     order by scheduled_for asc
-     limit 8`,
+     order by scheduled_for asc`,
   );
 
+  const { isCriticalTitle } = await import("./schedule");
   let sent = 0;
+  let deferred = 0;
   for (const item of due) {
     if (item.commitment_id) {
       const logs = await query<{ status: string }>(
@@ -124,20 +157,40 @@ export async function dispatchDue() {
         [item.commitment_id, sqlDay(item.local_date)],
       );
       if (logs[0] && !["pending", "in_progress", "rescheduled"].includes(logs[0].status)) {
-        await query("update notifications set sent_at = now(), acknowledged_at = now() where id = $1", [item.id]);
+        await query(
+          "update notifications set sent_at = now(), acknowledged_at = now() where id = $1 and sent_at is null",
+          [item.id],
+        );
         continue;
       }
     }
-    if (quiet && !isCriticalTitle(item.title)) {
+    const critical = isCriticalTitle(item.title);
+    if (!(await canSendNow(critical))) {
+      const next = await nextAllowedInstant(new Date());
+      await query("update notifications set scheduled_for = $2 where id = $1 and sent_at is null", [
+        item.id,
+        next.toISOString(),
+      ]);
+      await query("insert into notification_logs (notification_id, event, detail) values ($1,$2,$3)", [
+        item.id,
+        "deferred",
+        next.toISOString(),
+      ]);
+      deferred += 1;
       continue;
     }
+    const claimed = await query<{ id: string }>(
+      "update notifications set sent_at = now() where id = $1 and sent_at is null returning id",
+      [item.id],
+    );
+    if (claimed.length === 0) continue;
     const push = await sendPush({
       title: item.title,
       body: item.body,
       url: "/",
       tag: `lifeos-${item.id}`,
     });
-    await query("update notifications set sent_at = now(), channel = $2 where id = $1", [
+    await query("update notifications set channel = $2 where id = $1", [
       item.id,
       push.sent > 0 ? "push" : "in_app",
     ]);
@@ -148,7 +201,7 @@ export async function dispatchDue() {
     ]);
     sent += 1;
   }
-  return { sent, skipped: null };
+  return { sent, deferred, skipped: null };
 }
 
 export async function pendingPopups() {

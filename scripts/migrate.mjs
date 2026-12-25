@@ -6,7 +6,12 @@ const files = (await readdir("migrations").catch(() => []))
   .filter((file) => file.endsWith(".sql"))
   .sort();
 
-if (url === "" || files.length === 0) {
+if (url === "") {
+  console.log("migrate: DATABASE_URL is not set, skipping");
+  process.exit(0);
+}
+
+if (files.length === 0) {
   console.log("migrate: nothing to do");
   process.exit(0);
 }

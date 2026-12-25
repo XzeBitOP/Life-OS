@@ -1230,10 +1230,10 @@ const reviewSchema = z.object({
   priorities: z.array(z.string()).max(3),
 });
 
-export async function weeklyReview(force = false) {
+export async function weeklyReview(force = false, week?: string) {
   const profile = await getProfile();
   const date = localDate(profile.timezone);
-  const start = weekStart(date, profile.timezone);
+  const start = week ?? weekStart(date, profile.timezone);
   const existing = await query("select * from weekly_reviews where week_start=$1", [start]);
   if (existing[0] && !force) {
     const { generateProgression } = await import("./progression");

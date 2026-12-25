@@ -14,7 +14,7 @@ This is a self-enforced ledger. It does not move bank money or block payments.
 - Fitness, smoking cessation, energy-drink tracking, study, content pipeline, Sadhana, and social practice
 - AI coach through OpenRouter, with a local fallback when the key is missing or both models fail
 - Installable PWA, in-app notification popups with a synthesised chime, and Web Push
-- Cron endpoint that sends due reminders and escalations
+- Cron endpoint that catches up due reminders, escalations, daily-quest transitions, and the weekly report
 - Weekly schedule in IST: gym slots, a 06:00 tube workout, hospital time that stays usable for quests, a 23:00 quest deadline, and quiet hours about 23:30–06:00
 - Weekly progression: if a target was met across the week, the report can suggest one step up. You accept or decline. Auto-accept is off for every area. Sadhana is never suggested or raised by the system.
 
@@ -67,10 +67,12 @@ npm start
 1. Import the repository.
 2. Add every variable from `.env.example`.
 3. Attach a Neon or other Postgres database and set `DATABASE_URL`.
-4. Deploy. The build runs `next build` and then `node scripts/migrate.mjs`.
-5. Cron is defined in `vercel.json` as `*/15 * * * *` against `/api/cron`. Vercel sends `Authorization: Bearer $CRON_SECRET`.
+4. Deploy. The build runs `next build` and then `node scripts/migrate.mjs`. If `DATABASE_URL` is not set yet, the migration step logs that it is skipping and exits 0, so the first deploy can succeed before Postgres is attached. The app applies pending migrations on the first query once the database is available.
+5. Cron is defined in `vercel.json` as 24 daily jobs on `/api/cron`, one for each UTC hour (`0 0 * * *` through `0 23 * * *`). Vercel sends `Authorization: Bearer $CRON_SECRET`.
 
-Hobby plans may only allow a daily cron. If the project is on Hobby, change the schedule to a once-daily expression or use a plan that allows every 15 minutes. Reminder accuracy depends on that schedule.
+The Hobby plan allows many cron jobs, but each job may run only once per day, and it may start anywhere inside its scheduled UTC hour. Each `/api/cron` run therefore sends every reminder, escalation, daily-quest or penalty transition, and weekly report that has become due and has not been sent yet. Quiet hours defer a non-critical notice to the next allowed window. Details are in [docs/cron.md](docs/cron.md).
+
+An external scheduler can call `/api/cron` more often with the same `CRON_SECRET`.
 
 ## Phone notifications
 
@@ -87,4 +89,4 @@ When the app is open, a due reminder appears as a system NOTIFICATION dialog and
 npm test
 ```
 
-The unit tests cover the earning cap, spending rules, quiet hours, emergency reminder suppression, smoke-free streaks, and levelling.
+The unit tests cover the earning cap, spending rules, quiet hours, emergency reminder suppression, smoke-free streaks, levelling, the Hobby cron list, and cron catch-up windows.
