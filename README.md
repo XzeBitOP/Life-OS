@@ -11,7 +11,7 @@ This is a self-enforced ledger. It does not move bank money or block payments.
 - Daily quests with audit history
 - Earn-and-spend ledger with a monthly cap, duplicate-reward protection, and no negative non-essential spending
 - Shift logging that never imposes a fixed sleep schedule
-- Fitness, smoking cessation, energy-drink tracking, study, content pipeline, Sadhana, and social practice
+- Fitness, cigarette taper tracking with a one-tap +1 logger, energy-drink tracking, study, content pipeline, Sadhana, and social practice
 - AI coach through OpenRouter, with a local fallback when the key is missing or both models fail
 - Installable PWA, in-app notification popups with a synthesised chime, and Web Push
 - Cron endpoint that catches up due reminders, escalations, daily-quest transitions, and the weekly report
@@ -89,4 +89,4 @@ When the app is open, a due reminder appears as a system NOTIFICATION dialog and
 npm test
 ```
 
-The unit tests cover the earning cap, spending rules, quiet hours, emergency reminder suppression, smoke-free streaks, levelling, the Hobby cron list, and cron catch-up windows.
+The unit tests cover the earning cap, spending rules, quiet hours, emergency reminder suppression, smoke-free streaks, cigarette taper counts, levelling, the Hobby cron list, and cron catch-up windows.

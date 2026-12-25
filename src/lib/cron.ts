@@ -106,6 +106,8 @@ export async function runCron() {
       await notifyDailyQuest(date);
     }
 
+    const { settleSmokingDays } = await import("./cigarettes");
+    await settleSmokingDays();
     const dispatch = await dispatchDue();
     const weekly = await deliverWeeklyReports();
     await query("update cron_state set last_success_at = now() where id = 1");

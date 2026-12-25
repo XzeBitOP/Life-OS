@@ -10,7 +10,12 @@ type Report = {
   priorities?: string[];
 };
 
-type Review = { week_start: string; model?: string; report: Report };
+type Review = {
+  week_start: string;
+  model?: string;
+  report: Report;
+  smoking?: { total: number; previousTotal: number; change: number; daysUnderTarget: number; daysCounted: number };
+};
 type History = { reports: Array<{ week_start: string; model: string; report: Report; created_at: string }> };
 type Progression = {
   suggestions: Array<{
@@ -38,6 +43,11 @@ export default function ReviewPage() {
       <Panel title="Weekly Report">
         <p className="sys-muted">Week of {String(data?.week_start ?? "").slice(0, 10)}. {data?.model ? `Model: ${data.model}` : ""}</p>
         <p>{report?.overall}</p>
+        {data?.smoking ? (
+          <p>
+            Cigarettes this week: {data.smoking.total}. Previous week: {data.smoking.previousTotal}. Change: {data.smoking.change > 0 ? "+" : ""}{data.smoking.change}. Days at or under target: {data.smoking.daysUnderTarget}/{data.smoking.daysCounted}.
+          </p>
+        ) : null}
         {(report?.sections ?? []).map((section) => (
           <p key={section.title}><strong>{section.title}.</strong> {section.finding}</p>
         ))}

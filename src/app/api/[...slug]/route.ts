@@ -201,7 +201,26 @@ async function handle(request: Request, slug: string[]) {
     return new NextResponse(new Uint8Array(photo.bytes), { headers: { "Content-Type": photo.mime, "Cache-Control": "private, max-age=3600" } });
   }
   if (path === "smoking" && method === "GET") return ok(await smokingView());
-  if (path === "smoking/log" && method === "POST") return ok(await logSmoking(await readJson(request)));
+  if (path === "smoking/log" && method === "POST") return ok(await logSmoking());
+  if (path === "smoking/tap" && method === "POST") {
+    const body = await readJson<{ note?: string }>(request);
+    const { tapCigarette } = await import("@/lib/cigarettes");
+    return ok(await tapCigarette(body.note || ""));
+  }
+  if (path === "smoking/undo" && method === "POST") {
+    const { undoLastCigarette } = await import("@/lib/cigarettes");
+    return ok(await undoLastCigarette());
+  }
+  if (path === "smoking/delete" && method === "POST") {
+    const body = await readJson<{ id: string }>(request);
+    const { deleteCigarette } = await import("@/lib/cigarettes");
+    return ok(await deleteCigarette(body.id));
+  }
+  if (path === "smoking/backfill" && method === "POST") {
+    const body = await readJson<{ count: number }>(request);
+    const { backfillCigarettes } = await import("@/lib/cigarettes");
+    return ok(await backfillCigarettes(Number(body.count)));
+  }
   if (path === "smoking/nrt" && method === "POST") {
     await saveNrtPlan(await readJson(request));
     return ok(await smokingView());
@@ -327,8 +346,16 @@ async function handle(request: Request, slug: string[]) {
     const body = await readJson<{ question: string; conversationId?: string }>(request);
     return ok(await coachAsk(body.question, body.conversationId));
   }
-  if (path === "review" && method === "GET") return ok(await weeklyReview(false));
-  if (path === "review/generate" && method === "POST") return ok(await weeklyReview(true));
+  if (path === "review" && method === "GET") {
+    const report = await weeklyReview(false);
+    const { smokingWeekSummary } = await import("@/lib/cigarettes");
+    return ok({ ...report, smoking: await smokingWeekSummary() });
+  }
+  if (path === "review/generate" && method === "POST") {
+    const report = await weeklyReview(true);
+    const { smokingWeekSummary } = await import("@/lib/cigarettes");
+    return ok({ ...report, smoking: await smokingWeekSummary() });
+  }
   if (path === "review/complete" && method === "POST") return ok(await markWeeklyReviewed());
   if (path === "analytics" && method === "GET") return ok(await analyticsView());
   if (path === "settings" && method === "GET") return ok(await settingsView());

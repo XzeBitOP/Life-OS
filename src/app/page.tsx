@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { FormEvent, useState } from "react";
+import { CigaretteLogger, type CigaretteView } from "@/components/cigarette-logger";
 import { Field, Panel, post, useApi } from "@/components/ui";
 import { inr } from "@/components/ui";
 
@@ -50,6 +51,7 @@ type Dash = {
 
 export default function StatusPage() {
   const { data, error, loading, reload } = useApi<Dash>("/api/dashboard");
+  const cigarettes = useApi<CigaretteView>("/api/smoking");
   const [sos, setSos] = useState(false);
 
   if (loading) return <p className="sys-muted">Loading status…</p>;
@@ -59,6 +61,14 @@ export default function StatusPage() {
   const s = data.status;
   return (
     <div className="stack">
+      <Panel title="Cigarettes">
+        {cigarettes.data ? (
+          <CigaretteLogger data={cigarettes.data} onChange={(next) => cigarettes.setData(next)} />
+        ) : (
+          <p className="sys-muted">{cigarettes.error || "Loading cigarette count…"}</p>
+        )}
+      </Panel>
+
       <Panel title="Status">
         <div className="row" style={{ justifyContent: "space-between", alignItems: "flex-end" }}>
           <div>
@@ -127,7 +137,7 @@ export default function StatusPage() {
         </Panel>
         <Panel title="Streaks">
           <p>Weekly consistency {data.weeklyConsistency}%</p>
-          <p>Smoke-free {data.smokeFreeStreak} days</p>
+          {cigarettes.data?.showStreak ? <p>Smoke-free {data.smokeFreeStreak} days</p> : <p>Cigarettes today {cigarettes.data?.today ?? "—"} / {cigarettes.data?.target ?? "—"}</p>}
           <p>Energy-drink-free {data.energyFreeStreak} days</p>
           <p>Gym {data.gymWeek}/{data.gymTarget} this week</p>
           <p>Study {data.studyMinutes}/{data.studyTarget} min</p>
@@ -135,7 +145,7 @@ export default function StatusPage() {
           <p>Sadhana {data.sadhana.completed ? `${data.sadhana.minutes} min` : "open"}</p>
         </Panel>
       </div>
-      {sos ? <Sos onClose={() => setSos(false)} /> : null}
+      {sos ? <Sos onClose={() => { setSos(false); void cigarettes.reload(); }} cigarettes={cigarettes.data} onCigarettes={(next) => cigarettes.setData(next)} /> : null}
     </div>
   );
 }
@@ -215,7 +225,15 @@ function Onboarding({ onDone }: { onDone: () => void }) {
   );
 }
 
-function Sos({ onClose }: { onClose: () => void }) {
+function Sos({
+  onClose,
+  cigarettes,
+  onCigarettes,
+}: {
+  onClose: () => void;
+  cigarettes: CigaretteView | null;
+  onCigarettes: (next: CigaretteView) => void;
+}) {
   const [result, setResult] = useState("");
   const [id, setId] = useState("");
   const [left, setLeft] = useState(0);
@@ -263,6 +281,7 @@ function Sos({ onClose }: { onClose: () => void }) {
             <button className="sys-btn" type="button" onClick={() => void post("/api/smoking/follow-up", { id, outcome: "held", followUp: "Completed the delay." })}>I held</button>
           </>
         )}
+        {cigarettes ? <CigaretteLogger data={cigarettes} onChange={onCigarettes} /> : null}
         <button className="sys-btn" type="button" onClick={onClose}>Close</button>
       </div>
     </div>

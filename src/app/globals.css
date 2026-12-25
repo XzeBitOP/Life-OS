@@ -39,7 +39,7 @@ a { color: inherit; text-decoration: none; }
 
 .sys-shell {
   min-height: 100dvh;
-  padding: 12px 12px 88px;
+  padding: 12px 12px 150px;
 }
 
 .sys-panel {
@@ -103,6 +103,19 @@ a { color: inherit; text-decoration: none; }
 .sys-btn:disabled { opacity: 0.5; cursor: wait; }
 .sys-btn.primary { background: rgba(20, 70, 100, 0.95); }
 .sys-btn.danger { border-color: var(--red); color: #ffd0d8; }
+.cig-tap { min-width: 180px; min-height: 52px; font-size: 1rem; }
+.cig-count { font-size: 1.8rem; line-height: 1.1; }
+.cig-count-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 16px; }
+.cig-count-row > div { min-width: 0; }
+.cig-count-row .sys-kicker { white-space: nowrap; letter-spacing: 0.04em; }
+@media (min-width: 640px) {
+  .cig-count-row { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+.cig-chart { display: flex; align-items: flex-end; gap: 3px; height: 92px; }
+.cig-bar { flex: 1; height: 100%; display: flex; align-items: flex-end; background: rgba(111, 231, 255, 0.06); }
+.cig-bar span { display: block; width: 100%; background: rgba(111, 231, 255, 0.75); }
+.cig-bar span.warn { background: #f0c36a; }
+.cig-bar span.over { background: #ff4d6a; }
 
 .sys-input, .sys-select, .sys-textarea {
   width: 100%;
@@ -197,7 +210,7 @@ a { color: inherit; text-decoration: none; }
 .desktop-nav { display: none; }
 .sos-fab {
   position: fixed;
-  right: 14px;
+  left: 14px;
   bottom: 78px;
   z-index: 35;
   width: 58px;
@@ -213,11 +226,11 @@ a { color: inherit; text-decoration: none; }
   font-size: 0.75rem;
 }
 @media (min-width: 900px) {
-  .sos-fab { bottom: 24px; }
+  .sos-fab { left: auto; right: 14px; bottom: 24px; }
 }
 
 @media (min-width: 900px) {
-  .sys-shell { padding: 24px 24px 24px 220px; }
+  .sys-shell { padding: 24px 24px 90px 220px; }
   .nav-bottom { display: none; }
   .desktop-nav {
     display: flex;

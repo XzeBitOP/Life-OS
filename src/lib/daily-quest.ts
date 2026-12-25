@@ -15,6 +15,8 @@ export async function evaluateDailyQuest(date?: string) {
   const profile = await getProfile();
   const settings = await getSettings();
   const local = date ?? localDate(profile.timezone);
+  const { syncSmokingDay } = await import("./cigarettes");
+  await syncSmokingDay(local);
   const { questDeadlineFor, resolvedDay } = await import("./schedule");
   const deadlineHhmm = await questDeadlineFor(local, profile.timezone);
   const deadline = zonedDate(local, deadlineHhmm || settings.dailyQuestDeadline || "23:59", profile.timezone);

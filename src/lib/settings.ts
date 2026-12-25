@@ -44,6 +44,7 @@ export type AppSettings = {
   trainingSplit: Array<{ key: string; label: string; groups: string[] }>;
   autoAccept: Record<string, boolean>;
   dailyQuestStrict: boolean;
+  smokingTargetSeeded?: boolean;
   weeklySchedule?: import("./schedule").DayPlan[];
   postNightSleepStart: string;
   postNightSleepEnd: string;
@@ -86,7 +87,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   dailyQuestItems: [
     { slug: "sadhana", label: "Sadhana", commitmentSlug: "sadhana" },
     { slug: "study", label: "Quality study", commitmentSlug: "study" },
-    { slug: "smoke", label: "Smoking check-in", commitmentSlug: "smoke_check" },
+    { slug: "smoke", label: "Cigarettes at or under target", commitmentSlug: "smoke_check" },
     { slug: "energy", label: "Energy drink check-in", commitmentSlug: "energy_check" },
   ],
   cravingXp: 15,

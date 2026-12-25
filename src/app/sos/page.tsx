@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Field, Panel, post } from "@/components/ui";
+import { CigaretteLogger, type CigaretteView } from "@/components/cigarette-logger";
+import { Field, Panel, post, useApi } from "@/components/ui";
 import { useSystemSound } from "@/components/shell";
 
 const TRIGGERS = ["stress", "after a shift", "social", "boredom", "after a meal", "other"];
@@ -15,6 +16,7 @@ export default function SosPage() {
   const [intensity, setIntensity] = useState(6);
   const [result, setResult] = useState("");
   const sound = useSystemSound();
+  const cigarettes = useApi<CigaretteView>("/api/smoking");
 
   useEffect(() => {
     if (phase !== "breathe") return;
@@ -53,10 +55,18 @@ export default function SosPage() {
         : "Logged honestly. One slip does not erase the attempt. The next craving can still be delayed.",
     );
     setPhase("done");
+    if (kind === "smoking" && !resisted) void cigarettes.reload();
   }
 
   return (
     <div className="stack">
+      <Panel title="Cigarettes">
+        {cigarettes.data ? (
+          <CigaretteLogger data={cigarettes.data} onChange={(next) => cigarettes.setData(next)} />
+        ) : (
+          <p className="sys-muted">{cigarettes.error || "Loading cigarette count…"}</p>
+        )}
+      </Panel>
       <Panel title="Craving SOS">
         {phase === "choose" && (
           <div className="stack">

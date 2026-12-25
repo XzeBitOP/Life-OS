@@ -241,14 +241,13 @@ async function ruleSuggestions(week: string): Promise<Suggestion[]> {
     out.push(step("social", "Social challenge level", 1, 2, "Several exposure missions were completed. Offer the next level, without turning this into a score chase."));
   }
 
-  const cigs = await query<{ avg: string; days: string }>(
-    "select coalesce(avg(cigarettes),0)::text as avg, count(*)::text as days from smoking_logs where local_date between $1 and $2",
-    [week, end],
-  );
-  if (Number(cigs[0]?.days ?? 0) >= 5 && Number(cigs[0]?.avg ?? 99) <= settings.smokingDailyTarget) {
-    const next = Math.max(0, settings.smokingDailyTarget - 2);
+  const { smokingWeekSummary } = await import("./cigarettes");
+  const { nextTaperTarget } = await import("./cigarette-rules");
+  const smokeWeek = await smokingWeekSummary(week);
+  if (smokeWeek.daysCounted >= 6 && smokeWeek.daysUnderTarget >= 6) {
+    const next = nextTaperTarget(settings.smokingDailyTarget);
     if (next !== settings.smokingDailyTarget) {
-      out.push(step("smoking", "Daily cigarette target", settings.smokingDailyTarget, next, "Logged intake stayed at or under the current daily target."));
+      out.push(step("smoking", "Daily cigarette target", settings.smokingDailyTarget, next, "Cigarette counts stayed at or under the taper target for about a week."));
     }
   }
 

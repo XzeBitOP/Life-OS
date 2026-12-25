@@ -173,7 +173,7 @@ export default function SettingsPage() {
               defaultValue={(Array.isArray(s.dailyQuestItems) ? s.dailyQuestItems as Array<{ label: string }> : []).map((item) => item.label).join("\n")}
             />
           </Field>
-          <Field label="Daily cigarette target"><input className="sys-input" name="smokeTarget" type="number" defaultValue={Number(s.smokingDailyTarget ?? 20)} /></Field>
+          <Field label="Daily cigarette taper target"><input className="sys-input" name="smokeTarget" type="number" defaultValue={Number(s.smokingDailyTarget ?? 20)} /></Field>
           <Field label="Energy drinks per day"><input className="sys-input" name="energyTarget" type="number" defaultValue={Number(s.energyDailyTarget ?? 1)} /></Field>
           <Field label="Daily steps"><input className="sys-input" name="stepsTarget" type="number" defaultValue={Number(s.stepsTarget ?? 6000)} /></Field>
           <Field label="Cardio minutes"><input className="sys-input" name="cardioTarget" type="number" defaultValue={Number(s.cardioMinutesTarget ?? 20)} /></Field>

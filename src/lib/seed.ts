@@ -71,7 +71,7 @@ export async function seedIfEmpty() {
       ["study", "Quality study", "45 minutes with notes or active recall.", "study", "daily", [0, 1, 2, 3, 4, 5, 6], 45, 20, "Log a study session with notes or recall.", 25, 5000, 2, "study"],
       ["content", "Content production block", "Move one video forward, or publish.", "content", "daily", [0, 1, 2, 3, 4, 5, 6], 40, 15, "Advance the pipeline. Payment only on publication.", 15, 0, 3, null],
       ["vocal", "Vocal practice", "10 minutes of voice work.", "social", "daily", [0, 1, 2, 3, 4, 5, 6], 10, 5, "Complete the practice block.", 12, 1500, 3, "vocal"],
-      ["smoke_check", "Smoking check-in", "Log cigarettes honestly. A smoke-free day is earned at day close.", "smoking", "daily", [0, 1, 2, 3, 4, 5, 6], null, null, "Record today's cigarette count.", 10, 0, 1, null],
+      ["smoke_check", "Cigarettes at or under target", "Log each cigarette with +1. The day counts when the total stays at or under the taper target.", "smoking", "daily", [0, 1, 2, 3, 4, 5, 6], null, null, "Today's cigarette count is at or under the taper target.", 10, 0, 1, null],
       ["energy_check", "Energy drink check-in", "Log caffeine and energy drinks. A free day is earned at day close.", "energy", "daily", [0, 1, 2, 3, 4, 5, 6], null, null, "Record energy drink intake.", 8, 0, 2, null],
     ] as const;
 

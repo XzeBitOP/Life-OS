@@ -223,7 +223,9 @@ export async function setCommitmentStatus(input: {
 export async function closeDayChecks() {
   const profile = await getProfile();
   const date = localDate(profile.timezone);
-  const smoke = await query<{ cigarettes: number }>("select cigarettes from smoking_logs where local_date = $1", [date]);
+  const { settleSmokingDays, syncSmokingDay } = await import("./cigarettes");
+  await syncSmokingDay(date);
+  await settleSmokingDays();
   const energy = await query("select id from caffeine_logs where local_date = $1 and kind = 'energy_drink'", [date]);
   const energyCheck = await query<{ status: string }>(
     `select l.status from commitment_logs l join commitments c on c.id = l.commitment_id
@@ -231,18 +233,6 @@ export async function closeDayChecks() {
     [date],
   );
   const results = [];
-  if (smoke[0] && num(smoke[0].cigarettes) === 0) {
-    results.push(
-      await awardEarning({
-        tz: profile.timezone,
-        ruleKey: "smoke_free",
-        sourceType: "smoke_free",
-        sourceId: date,
-        description: "Smoke-free day",
-        localDate: date,
-      }),
-    );
-  }
   if (energyCheck[0]?.status === "completed" && energy.length === 0) {
     results.push(
       await awardEarning({
@@ -262,6 +252,9 @@ export async function dashboard() {
   const profile = await getProfile();
   const settings = await getSettings();
   const date = await ensureDay();
+  const { settleSmokingDays, syncSmokingDay } = await import("./cigarettes");
+  await settleSmokingDays();
+  await syncSmokingDay(date);
   const commitments = await todayCommitments();
   const balance = await getBalance(profile.timezone, date);
   const xp = await totalXp();
@@ -738,63 +731,13 @@ export async function getPhoto(id: string) {
 }
 
 export async function smokingView() {
-  const profile = await getProfile();
-  const settings = await getSettings();
-  const date = localDate(profile.timezone);
-  const logs = await query("select * from smoking_logs order by local_date desc limit 60");
-  const cravings = await query("select * from craving_logs where kind = 'smoking' order by created_at desc limit 30");
-  const plan = (await query("select * from nrt_plan where id = 1"))[0];
-  const nrt = await query("select * from nrt_logs order by created_at desc limit 20");
-  const streak = smokeFreeStreak(
-    (logs as Array<{ local_date: string; cigarettes: number }>).map((row) => ({
-      date: day(row.local_date),
-      cigarettes: num(row.cigarettes),
-    })),
-    date,
-  );
-  const smoked = (logs as Array<{ cigarettes: number }>).reduce((sum, row) => sum + num(row.cigarettes), 0);
-  const days = logs.length;
-  const avoided = Math.max(0, days * settings.smokingBaseline - smoked);
-  return {
-    date,
-    quitDate: settings.smokingQuitDate,
-    weddingDate: settings.weddingDate,
-    baseline: settings.smokingBaseline,
-    logs,
-    cravings,
-    plan,
-    nrt,
-    streak,
-    moneySavedPaise: avoided * settings.cigarettePricePaise,
-    cigarettesAvoided: avoided,
-  };
+  const { smokingView: cigaretteView } = await import("./cigarettes");
+  return cigaretteView();
 }
 
-export async function logSmoking(input: { cigarettes: number; notes?: string; firstCigaretteAt?: string; nrtUsed?: boolean }) {
-  const profile = await getProfile();
-  const date = localDate(profile.timezone);
-  if (!Number.isFinite(input.cigarettes) || input.cigarettes < 0) {
-    throw Object.assign(new Error("Enter a cigarette count of zero or more."), { status: 400 });
-  }
-  await query(
-    `insert into smoking_logs (local_date, cigarettes, first_cigarette_at, nrt_used, notes)
-     values ($1,$2,$3,$4,$5)
-     on conflict (local_date) do update set cigarettes = excluded.cigarettes,
-       first_cigarette_at = excluded.first_cigarette_at, nrt_used = excluded.nrt_used, notes = excluded.notes`,
-    [date, input.cigarettes, input.firstCigaretteAt || null, Boolean(input.nrtUsed), input.notes || ""],
-  );
-  const logs = await todayCommitments();
-  const check = (logs.items as Array<{ slug: string; log_id: string }>).find((item) => item.slug === "smoke_check");
-  if (check) {
-    await setCommitmentStatus({
-      logId: check.log_id,
-      status: "completed",
-      notes: `${input.cigarettes} cigarettes`,
-      reason: "smoking log",
-    });
-  }
-  if (input.cigarettes === 0) await closeDayChecks();
-  return smokingView();
+export async function logSmoking() {
+  const { rejectBulkSmokingLog } = await import("./cigarettes");
+  return rejectBulkSmokingLog();
 }
 
 export async function saveNrtPlan(input: Record<string, unknown>) {
@@ -897,6 +840,9 @@ export async function logBreathingCraving(input: {
   if (input.resisted) {
     xp = settings.cravingXp || 15;
     await addXp(xp, "Rode out a craving", "craving", rows[0].id, date);
+  } else if (input.kind === "smoking") {
+    const { tapCigarette } = await import("./cigarettes");
+    await tapCigarette("Logged from Craving SOS");
   }
   const { evaluateTitles } = await import("./titles");
   const unlocked = await evaluateTitles();
@@ -1294,6 +1240,13 @@ export async function weeklyReview(force = false, week?: string) {
     { title: "Rewards", finding: `Earned ₹${balance.earnedPaise / 100}. Spent ₹${balance.spentPaise / 100}. Available ₹${balance.availablePaise / 100}.` },
     { title: "Titles", finding: newTitles.length ? newTitles.map((row) => row.name).join(", ") : "No new titles this week." },
   ];
+  const { smokingWeekSummary } = await import("./cigarettes");
+  const smokeWeek = await smokingWeekSummary(start);
+  const smokeChange = smokeWeek.change === 0 ? "unchanged from" : smokeWeek.change > 0 ? `${smokeWeek.change} more than` : `${Math.abs(smokeWeek.change)} fewer than`;
+  local.sections.push({
+    title: "Cigarettes",
+    finding: `${smokeWeek.total} cigarettes this week, ${smokeChange} the previous week (${smokeWeek.previousTotal}). ${smokeWeek.daysUnderTarget} of ${smokeWeek.daysCounted} days stayed at or under the taper target.`,
+  });
   local.overall = `Week of ${start}. ${completed.length} quests completed. Craving resistance ${resistedRate(resisted, cravings.length)}%. Earned ₹${balance.earnedPaise / 100}, spent ₹${balance.spentPaise / 100}.`;
 
   const ai = await completeJson({
@@ -1302,7 +1255,7 @@ export async function weeklyReview(force = false, week?: string) {
     local,
     messages: [
       { role: "system", content: `${SYSTEM_PROMPT}\nReturn JSON only with keys overall, sections, distinctions, priorities. priorities must contain at most 3 items. Cover stat changes, XP and level, quests completed and missed, craving summary, spending versus earned rewards, wins, and next week's focus. Do not manufacture improvement.` },
-      { role: "user", content: JSON.stringify({ logs, shifts, balance, cravings, level, newTitles, xp: xpRows[0]?.total }) },
+      { role: "user", content: JSON.stringify({ logs, shifts, balance, cravings, level, newTitles, xp: xpRows[0]?.total, cigarettes: smokeWeek }) },
     ],
   });
 
@@ -1318,7 +1271,11 @@ export async function weeklyReview(force = false, week?: string) {
   const report = {
     ...ai.data,
     sections: [
-      ...(ai.data.sections ?? []),
+      ...(ai.data.sections ?? []).filter((section) => section.title !== "Cigarettes"),
+      {
+        title: "Cigarettes",
+        finding: `${smokeWeek.total} cigarettes this week, ${smokeChange} the previous week (${smokeWeek.previousTotal}). ${smokeWeek.daysUnderTarget} of ${smokeWeek.daysCounted} days stayed at or under the taper target.`,
+      },
       {
         title: "Progression",
         finding: raises
