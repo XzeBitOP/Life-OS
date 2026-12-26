@@ -18,6 +18,7 @@ export type AppSettings = {
   quietHoursEnd: string;
   notificationIntensity: "low" | "normal" | "high";
   notificationPaused: boolean;
+  notificationLevel: "all" | "important" | "off";
   emergencyMode: boolean;
   snoozeLimit: number;
   primaryModel: string;
@@ -69,6 +70,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   quietHoursEnd: "06:00",
   notificationIntensity: "normal",
   notificationPaused: false,
+  notificationLevel: "all",
   emergencyMode: false,
   snoozeLimit: 2,
   primaryModel: "google/gemma-4-31b-it:free",

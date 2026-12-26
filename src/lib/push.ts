@@ -43,7 +43,9 @@ export async function sendPush(payload: {
 }) {
   if (!vapidReady()) return { sent: 0, failed: 0, reason: "vapid_missing" };
   const rows = await query<{ id: string; endpoint: string; p256dh: string; auth: string }>(
-    "select id, endpoint, p256dh, auth from push_subscriptions",
+    `select distinct on (endpoint) id, endpoint, p256dh, auth
+     from push_subscriptions
+     order by endpoint, created_at desc`,
   );
   let sent = 0;
   let failed = 0;

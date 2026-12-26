@@ -28,15 +28,24 @@ export async function ensureTitleCatalog() {
   }
 }
 
+function dayKey(value: unknown) {
+  if (value instanceof Date && !Number.isNaN(value.getTime())) return value.toISOString().slice(0, 10);
+  const text = String(value ?? "");
+  if (/^\d{4}-\d{2}-\d{2}/.test(text)) return text.slice(0, 10);
+  const parsed = new Date(text);
+  if (!Number.isNaN(parsed.getTime())) return parsed.toISOString().slice(0, 10);
+  return text.slice(0, 10);
+}
+
 export async function evaluateTitles() {
   await ensureTitleCatalog();
   const profile = await getProfile();
   const today = localDate(profile.timezone);
-  const smoke = await query<{ local_date: string; cigarettes: number }>(
+  const smoke = await query<{ local_date: string | Date; cigarettes: number }>(
     "select local_date, cigarettes from smoking_logs order by local_date",
   );
   const streak = smokeFreeStreak(
-    smoke.map((row) => ({ date: String(row.local_date).slice(0, 10), cigarettes: Number(row.cigarettes) })),
+    smoke.map((row) => ({ date: dayKey(row.local_date), cigarettes: Number(row.cigarettes) })),
     today,
   );
   const sadhana = await streakCount("sadhana");
@@ -90,13 +99,13 @@ export async function evaluateTitles() {
 async function streakCount(slug: string) {
   const profile = await getProfile();
   const today = localDate(profile.timezone);
-  const rows = await query<{ local_date: string; status: string }>(
+  const rows = await query<{ local_date: string | Date; status: string }>(
     `select l.local_date, l.status from commitment_logs l
      join commitments c on c.id = l.commitment_id
      where c.slug = $1`,
     [slug],
   );
-  const map = new Map(rows.map((row) => [String(row.local_date).slice(0, 10), row.status]));
+  const map = new Map(rows.map((row) => [dayKey(row.local_date), row.status]));
   let streak = 0;
   let cursor = today;
   const done = (status?: string) => status === "completed" || status === "partially_completed";

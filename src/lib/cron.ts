@@ -3,7 +3,6 @@ import { ensureDay, weeklyReview } from "./domain";
 import { notifyDailyQuest } from "./daily-quest";
 import { catchUpDates, dueReportSundays } from "./cron-window";
 import { canSendNow, dispatchDue, scheduleDay } from "./notify";
-import { sendPush } from "./push";
 import { getProfile, getSettings } from "./settings";
 import { localDate, weekStart } from "./time";
 
@@ -47,16 +46,11 @@ async function deliverWeeklyReports() {
     );
     if (!claimed) continue;
     await query(
-      `insert into notifications (local_date, level, title, body, scheduled_for, sent_at)
-       values ($1, 3, 'WEEKLY REPORT', 'The Sunday system report is ready.', now(), now())`,
-      [sunday],
+      `insert into notifications (local_date, level, title, body, scheduled_for, dedupe_key)
+       values ($1, 3, 'WEEKLY REPORT', 'The Sunday system report is ready.', now(), $2)
+       on conflict do nothing`,
+      [sunday, `event:weekly_report:${sunday}`],
     );
-    await sendPush({
-      title: "WEEKLY REPORT",
-      body: "The Sunday system report is ready.",
-      url: "/review",
-      tag: `lifeos-weekly-${sunday}`,
-    });
     const { pendingProgression } = await import("./progression");
     const pending = await pendingProgression();
     if (pending.length > 0) {
@@ -68,16 +62,11 @@ async function deliverWeeklyReports() {
       );
       if (levelClaimed) {
         await query(
-          `insert into notifications (local_date, level, title, body, scheduled_for, sent_at)
-           values ($1, 3, 'LEVEL UP', 'A quest target can rise. Accept or leave it.', now(), now())`,
-          [sunday],
+          `insert into notifications (local_date, level, title, body, scheduled_for, dedupe_key)
+           values ($1, 3, 'LEVEL UP', 'A quest target can rise. Accept or leave it.', now(), $2)
+           on conflict do nothing`,
+          [sunday, `event:weekly_levelup:${sunday}`],
         );
-        await sendPush({
-          title: "LEVEL UP",
-          body: "A quest target can rise. Accept or leave it.",
-          url: "/review",
-          tag: `lifeos-levelup-${sunday}`,
-        });
       }
     }
     reports += 1;
@@ -108,8 +97,8 @@ export async function runCron() {
 
     const { settleSmokingDays } = await import("./cigarettes");
     await settleSmokingDays();
-    const dispatch = await dispatchDue();
     const weekly = await deliverWeeklyReports();
+    const dispatch = await dispatchDue();
     await query("update cron_state set last_success_at = now() where id = 1");
     return { ...dispatch, dates, weekly };
   } finally {

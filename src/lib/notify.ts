@@ -78,10 +78,18 @@ export async function scheduleDay(date: string) {
       const when = zonedDate(whenDate, placed, profile.timezone);
       const copy = LEVEL_COPY[level](log.name);
       await query(
-        `insert into notifications (commitment_id, local_date, level, title, body, scheduled_for)
-         values ($1,$2,$3,$4,$5,$6)
+        `insert into notifications (commitment_id, local_date, level, title, body, scheduled_for, dedupe_key)
+         values ($1,$2,$3,$4,$5,$6,$7)
          on conflict do nothing`,
-        [log.commitment_id, date, level, copy.title, copy.body, when.toISOString()],
+        [
+          log.commitment_id,
+          date,
+          level,
+          copy.title,
+          copy.body,
+          when.toISOString(),
+          `commitment:${log.commitment_id}:${date}:${level}`,
+        ],
       );
     }
   }
@@ -90,27 +98,6 @@ export async function scheduleDay(date: string) {
 export async function scheduleToday() {
   const profile = await getProfile();
   await scheduleDay(localDate(profile.timezone));
-}
-
-async function nextAllowedInstant(from: Date) {
-  const profile = await getProfile();
-  const settings = await getSettings();
-  const { resolvedDay, canNotifyAt } = await import("./schedule");
-  const plans = new Map<string, Awaited<ReturnType<typeof resolvedDay>>>();
-  for (let step = 0; step <= 48 * 60; step += 1) {
-    const candidate = new Date(from.getTime() + step * 60_000);
-    const parts = zonedParts(candidate, profile.timezone);
-    const minutes = parts.hour * 60 + parts.minute;
-    if (inQuietHours(minutes, settings.quietHoursStart, settings.quietHoursEnd)) continue;
-    let plan = plans.get(parts.date);
-    if (!plan) {
-      plan = await resolvedDay(parts.date, profile.timezone);
-      plans.set(parts.date, plan);
-    }
-    const hhmm = hhmmFromMinutes(minutes);
-    if (canNotifyAt(plan, hhmm)) return candidate;
-  }
-  return new Date(from.getTime() + 60 * 60_000);
 }
 
 export async function canSendNow(critical = false) {
@@ -127,9 +114,17 @@ export async function canSendNow(critical = false) {
   return canNotifyAt(dayPlan, hhmm);
 }
 
+function noticeLevel(settings: { notificationPaused: boolean; notificationLevel?: string }): "all" | "important" | "off" {
+  if (settings.notificationPaused || settings.notificationLevel === "off") return "off";
+  if (settings.notificationLevel === "important") return "important";
+  return "all";
+}
+
 export async function dispatchDue() {
   const settings = await getSettings();
-  if (settings.notificationPaused) return { sent: 0, deferred: 0, skipped: "paused" };
+  const level = noticeLevel(settings);
+  const now = new Date();
+  const { reminderDisposition, shouldPushNotice, combineNotices } = await import("./notice-rules");
 
   const due = await query<{
     id: string;
@@ -138,8 +133,9 @@ export async function dispatchDue() {
     level: number;
     commitment_id: string | null;
     local_date: string;
+    scheduled_for: string;
   }>(
-    `select id, title, body, level, commitment_id, local_date
+    `select id, title, body, level, commitment_id, local_date, scheduled_for
      from notifications
      where sent_at is null
        and scheduled_for <= now()
@@ -150,6 +146,9 @@ export async function dispatchDue() {
   const { isCriticalTitle } = await import("./schedule");
   let sent = 0;
   let deferred = 0;
+  let dropped = 0;
+  const batch: Array<{ id: string; title: string; body: string }> = [];
+
   for (const item of due) {
     if (item.commitment_id) {
       const logs = await query<{ status: string }>(
@@ -164,53 +163,94 @@ export async function dispatchDue() {
         continue;
       }
     }
+
+    const disposition = reminderDisposition(new Date(item.scheduled_for), now);
+    if (disposition === "stale") {
+      await query(
+        "update notifications set sent_at = now(), acknowledged_at = now(), channel = 'dropped' where id = $1 and sent_at is null",
+        [item.id],
+      );
+      await query("insert into notification_logs (notification_id, event, detail) values ($1,'dropped',$2)", [
+        item.id,
+        "Older than one hour",
+      ]);
+      dropped += 1;
+      continue;
+    }
+
     const critical = isCriticalTitle(item.title);
     if (!(await canSendNow(critical))) {
-      const next = await nextAllowedInstant(new Date());
-      await query("update notifications set scheduled_for = $2 where id = $1 and sent_at is null", [
+      await query("insert into notification_logs (notification_id, event, detail) values ($1,'deferred',$2)", [
         item.id,
-        next.toISOString(),
-      ]);
-      await query("insert into notification_logs (notification_id, event, detail) values ($1,$2,$3)", [
-        item.id,
-        "deferred",
-        next.toISOString(),
+        "quiet hours",
       ]);
       deferred += 1;
       continue;
     }
+
     const claimed = await query<{ id: string }>(
       "update notifications set sent_at = now() where id = $1 and sent_at is null returning id",
       [item.id],
     );
     if (claimed.length === 0) continue;
-    const push = await sendPush({
-      title: item.title,
-      body: item.body,
-      url: "/",
-      tag: `lifeos-${item.id}`,
-    });
-    await query("update notifications set channel = $2 where id = $1", [
-      item.id,
-      push.sent > 0 ? "push" : "in_app",
-    ]);
-    await query("insert into notification_logs (notification_id, event, detail) values ($1,$2,$3)", [
-      item.id,
-      "sent",
-      JSON.stringify(push),
-    ]);
+    if (shouldPushNotice(level, item.title, item.level)) {
+      batch.push({ id: item.id, title: item.title, body: item.body });
+    } else {
+      await query("update notifications set acknowledged_at = now(), channel = 'in_app' where id = $1", [item.id]);
+    }
     sent += 1;
   }
-  return { sent, deferred, skipped: null };
+
+  const combined = combineNotices(batch);
+  if (combined) {
+    const push = await sendPush({
+      title: combined.title,
+      body: combined.body,
+      url: "/",
+      tag: "lifeos-hourly",
+    });
+    for (const item of batch) {
+      await query("update notifications set channel = $2 where id = $1", [
+        item.id,
+        push.sent > 0 ? "push" : "in_app",
+      ]);
+      await query("insert into notification_logs (notification_id, event, detail) values ($1,$2,$3)", [
+        item.id,
+        "sent",
+        JSON.stringify({ combined: batch.length, push }),
+      ]);
+    }
+  }
+
+  return { sent, deferred, dropped, pushed: combined ? 1 : 0, skipped: level === "off" ? "off" : null };
 }
 
-export async function pendingPopups() {
-  return query(
+export async function noticeInbox() {
+  await query(
+    `update notifications
+     set acknowledged_at = now()
+     where acknowledged_at is null
+       and sent_at is not null
+       and sent_at < now() - interval '1 hour'`,
+  );
+  const items = await query<{ id: string; title: string; body: string; level: number; local_date: string }>(
     `select id, title, body, level, local_date
      from notifications
      where sent_at is not null and acknowledged_at is null
-     order by sent_at asc
-     limit 5`,
+     order by sent_at desc
+     limit 20`,
+  );
+  return { count: items.length, items };
+}
+
+export async function pendingPopups() {
+  const inbox = await noticeInbox();
+  return inbox.items.slice(0, 1);
+}
+
+export async function acknowledgeAll() {
+  await query(
+    "update notifications set acknowledged_at = now() where sent_at is not null and acknowledged_at is null",
   );
 }
 

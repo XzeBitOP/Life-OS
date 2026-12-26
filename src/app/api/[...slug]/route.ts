@@ -63,7 +63,7 @@ import {
   weeklyReview,
 } from "@/lib/domain";
 import { fail, ok, readJson } from "@/lib/http";
-import { acknowledge, pendingPopups, queueTestNotification } from "@/lib/notify";
+import { acknowledge, acknowledgeAll, noticeInbox, queueTestNotification } from "@/lib/notify";
 import { runCron } from "@/lib/cron";
 import { removeSubscription, saveSubscription, sendPush, vapidPublicKey } from "@/lib/push";
 import { getProfile } from "@/lib/settings";
@@ -369,11 +369,15 @@ async function handle(request: Request, slug: string[]) {
   if (path === "ai/health" && method === "GET") return ok(await aiHealth());
   if (path === "notifications/pending" && method === "GET") {
     await ensureDay();
-    return ok({ items: await pendingPopups() });
+    return ok(await noticeInbox());
   }
   if (path === "notifications/ack" && method === "POST") {
     const body = await readJson<{ id: string; action: "yes" | "no" | "snooze" }>(request);
     await acknowledge(body.id, body.action);
+    return ok({ ok: true });
+  }
+  if (path === "notifications/ack-all" && method === "POST") {
+    await acknowledgeAll();
     return ok({ ok: true });
   }
   if (path === "push/subscribe" && method === "POST") {

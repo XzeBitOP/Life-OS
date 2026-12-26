@@ -44,14 +44,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [more, setMore] = useState(false);
   const [popup, setPopup] = useState<Popup | null>(null);
+  const [noticeCount, setNoticeCount] = useState(0);
+  const [inboxOpen, setInboxOpen] = useState(false);
+  const [inbox, setInbox] = useState<Popup[]>([]);
+  const [bannerHidden, setBannerHidden] = useState(false);
   const [titlePopup, setTitlePopup] = useState<string | null>(null);
   const [levelUp, setLevelUp] = useState<LevelUp | null>(null);
   const [muted, setMuted] = useState(false);
   const [volume, setVolume] = useState(0.7);
-
-  const chime = useCallback(() => {
-    void playSound("chime", volume, muted);
-  }, [muted, volume]);
 
   useEffect(() => {
     const storedMute = localStorage.getItem("lifeos-mute");
@@ -69,10 +69,11 @@ export function Shell({ children }: { children: React.ReactNode }) {
   const loadPopup = useCallback(async () => {
     const res = await fetch("/api/notifications/pending");
     if (!res.ok) return;
-    const data = (await res.json()) as { items: Popup[] };
-    if (data.items?.[0]) {
-      setPopup((current) => current ?? data.items[0]);
-    }
+    const data = (await res.json()) as { count?: number; items: Popup[] };
+    const items = data.items ?? [];
+    setInbox(items);
+    setNoticeCount(data.count ?? items.length);
+    setPopup(items[0] ?? null);
   }, []);
 
   useEffect(() => {
@@ -100,12 +101,7 @@ export function Shell({ children }: { children: React.ReactNode }) {
       .catch(() => undefined);
     const onMessage = (event: MessageEvent) => {
       if (event.data?.type === "system-notification") {
-        setPopup({
-          id: event.data.tag || "push",
-          title: event.data.title || "NOTIFICATION",
-          body: event.data.body || "",
-          level: 1,
-        });
+        void loadPopup();
       }
     };
     navigator.serviceWorker?.addEventListener("message", onMessage);
@@ -116,20 +112,18 @@ export function Shell({ children }: { children: React.ReactNode }) {
   }, [loadPopup]);
 
   useEffect(() => {
-    if (popup || levelUp) chime();
-  }, [popup, levelUp, chime]);
+    if (!popup || bannerHidden || titlePopup || levelUp) return;
+    const timer = window.setTimeout(() => setBannerHidden(true), 8000);
+    return () => window.clearTimeout(timer);
+  }, [popup, bannerHidden, titlePopup, levelUp]);
 
-  async function ack(action: "yes" | "no" | "snooze") {
-    if (!popup) return;
-    if (!popup.id.startsWith("lifeos") && popup.id !== "push" && popup.id.length > 8) {
-      await fetch("/api/notifications/ack", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id: popup.id, action }),
-      });
-    }
+  async function dismissNotices() {
+    await fetch("/api/notifications/ack-all", { method: "POST" });
     setPopup(null);
-    if (action === "yes") window.location.href = "/quests";
+    setNoticeCount(0);
+    setInbox([]);
+    setBannerHidden(true);
+    setInboxOpen(false);
   }
 
   function toggleMute() {
@@ -151,74 +145,37 @@ export function Shell({ children }: { children: React.ReactNode }) {
       <div className="sys-shell">
         <div className="row" style={{ justifyContent: "space-between", marginBottom: 12 }}>
           <div className="sys-kicker">System online</div>
-          <button className="sys-btn" type="button" onClick={toggleMute}>
-            {muted ? "Unmute" : "Mute"}
-          </button>
-        </div>
-        {children}
-      </div>
-      <nav className="nav-bottom" aria-label="Primary">
-        {PRIMARY.map((item) => (
-          <Link key={item.href} href={item.href} className={pathname === item.href ? "active" : ""}>
-            {item.label}
-          </Link>
-        ))}
-        <button type="button" className={more ? "active" : ""} onClick={() => setMore((value) => !value)}>
-          More
-        </button>
-      </nav>
-      {more && (
-        <div className="drawer">
-          <div className="sys-title" style={{ marginBottom: 12 }}>Modules</div>
-          {ALL.filter((item) => !PRIMARY.some((primary) => primary.href === item.href)).map((item) => (
-            <Link key={item.href} href={item.href} onClick={() => setMore(false)}>
-              {item.label}
-            </Link>
-          ))}
-        </div>
-      )}
-      {pathname !== "/sos" && (
-        <Link href="/sos" className="sos-fab" aria-label="Craving SOS">
-          SOS
-        </Link>
-      )}
-      {titlePopup && (
-        <div className="modal-back" role="dialog" aria-modal="true">
-          <div className="modal">
-            <div className="modal-head">
-              <div className="bang">!</div>
-              <h2 className="sys-title">Title</h2>
-            </div>
-            <p>New title unlocked.</p>
-            <p className="sys-title" style={{ fontSize: "1rem" }}>{titlePopup}</p>
-            <div className="modal-actions">
-              <button
-                className="sys-btn primary"
-                type="button"
-                onClick={() => {
-                  void playSound("level", volume, muted);
-                  void fetch("/api/titles/announce", { method: "POST" });
-                  setTitlePopup(null);
-                }}
-              >
-                Accept
+          <div className="row">
+            {noticeCount > 0 ? (
+              <button className="notice-badge" type="button" onClick={() => setInboxOpen((value) => !value)}>
+                SYSTEM: {noticeCount} notice{noticeCount === 1 ? "" : "s"}
               </button>
-            </div>
+            ) : null}
+            <button className="sys-btn" type="button" onClick={toggleMute}>
+              {muted ? "Unmute" : "Mute"}
+            </button>
           </div>
         </div>
-      )}
-      {levelUp && !titlePopup && (
-        <div className="modal-back" role="dialog" aria-modal="true" aria-labelledby="level-title">
-          <div className="modal">
-            <div className="modal-head">
-              <div className="bang">!</div>
-              <h2 id="level-title" className="sys-title">LEVEL UP</h2>
-            </div>
-            <p>Level up your quest?</p>
-            <p><strong>{levelUp.subject}</strong></p>
-            <p>{levelUp.current_value} → {levelUp.proposed_value}</p>
-            <p className="sys-muted">{levelUp.reason}</p>
-            <div className="modal-actions">
+        {titlePopup ? (
+          <div className="notice-banner" role="status">
+            <p>New title unlocked: {titlePopup}</p>
+            <button
+              className="sys-btn primary"
+              type="button"
+              onClick={() => {
+                void playSound("level", volume, muted);
+                void fetch("/api/titles/announce", { method: "POST" });
+                setTitlePopup(null);
+              }}
+            >
+              Accept
+            </button>
+          </div>
+        ) : null}
+        {levelUp && !titlePopup ? (
+          <div className="notice-banner" role="status">
+            <p>Level up your quest? {levelUp.subject}: {levelUp.current_value} → {levelUp.proposed_value}</p>
+            <div className="row">
               <button
                 className="sys-btn primary"
                 type="button"
@@ -252,24 +209,48 @@ export function Shell({ children }: { children: React.ReactNode }) {
               </button>
             </div>
           </div>
+        ) : null}
+        {popup && !bannerHidden && !titlePopup && !levelUp ? (
+          <div className="notice-banner" role="status">
+            <p>{noticeCount > 1 ? `SYSTEM: ${noticeCount} notices` : popup.title}</p>
+            <p className="sys-muted">{noticeCount > 1 ? "Open the notice badge to read them. This banner will clear on its own." : popup.body}</p>
+            <button className="sys-btn" type="button" onClick={() => void dismissNotices()}>Dismiss</button>
+          </div>
+        ) : null}
+        {inboxOpen ? (
+          <div className="notice-banner">
+            {inbox.map((item) => (
+              <p key={item.id}><strong>{item.title}.</strong> {item.body}</p>
+            ))}
+            <button className="sys-btn" type="button" onClick={() => void dismissNotices()}>Clear notices</button>
+          </div>
+        ) : null}
+        {children}
+      </div>
+      <nav className="nav-bottom" aria-label="Primary">
+        {PRIMARY.map((item) => (
+          <Link key={item.href} href={item.href} className={pathname === item.href ? "active" : ""}>
+            {item.label}
+          </Link>
+        ))}
+        <button type="button" className={more ? "active" : ""} onClick={() => setMore((value) => !value)}>
+          More
+        </button>
+      </nav>
+      {more && (
+        <div className="drawer">
+          <div className="sys-title" style={{ marginBottom: 12 }}>Modules</div>
+          {ALL.filter((item) => !PRIMARY.some((primary) => primary.href === item.href)).map((item) => (
+            <Link key={item.href} href={item.href} onClick={() => setMore(false)}>
+              {item.label}
+            </Link>
+          ))}
         </div>
       )}
-      {popup && !titlePopup && !levelUp && (
-        <div className="modal-back" role="dialog" aria-modal="true" aria-labelledby="notice-title">
-          <div className="modal">
-            <div className="modal-head">
-              <div className="bang">!</div>
-              <h2 id="notice-title" className="sys-title">{popup.title || "NOTIFICATION"}</h2>
-            </div>
-            <p>{popup.body}</p>
-            <p className="sys-muted">Will you accept this quest?</p>
-            <div className="modal-actions">
-              <button className="sys-btn" type="button" onClick={() => void ack("yes")}>Yes</button>
-              <button className="sys-btn" type="button" onClick={() => void ack("snooze")}>Later</button>
-              <button className="sys-btn" type="button" onClick={() => void ack("no")}>No</button>
-            </div>
-          </div>
-        </div>
+      {pathname !== "/sos" && (
+        <Link href="/sos" className="sos-fab" aria-label="Craving SOS">
+          SOS
+        </Link>
       )}
     </>
   );

@@ -1,4 +1,4 @@
-const CACHE = "life-os-shell-v1";
+const CACHE = "life-os-shell-v2";
 const SHELL = ["/", "/login", "/manifest.webmanifest", "/icons/icon-192.png", "/icons/icon-512.png"];
 
 self.addEventListener("install", (event) => {
@@ -31,42 +31,54 @@ self.addEventListener("fetch", (event) => {
 self.addEventListener("push", (event) => {
   event.waitUntil(
     (async () => {
-      let data = { title: "NOTIFICATION", body: "LIFE OS", url: "/" };
+      let data = { title: "NOTIFICATION", body: "LIFE OS", url: "/", tag: "lifeos-hourly" };
       try {
         data = { ...data, ...(event.data ? event.data.json() : {}) };
       } catch {
         data.body = event.data ? event.data.text() : data.body;
       }
+      const tag = data.tag || "lifeos-hourly";
       const clientsList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       const visible = clientsList.filter((client) => client.visibilityState === "visible");
       if (visible.length > 0) {
-        visible.forEach((client) => client.postMessage({ type: "system-notification", ...data }));
+        visible.forEach((client) => client.postMessage({ type: "system-notification", ...data, tag }));
         return;
       }
       await self.registration.showNotification(data.title || "NOTIFICATION", {
         body: data.body,
         icon: "/icons/icon-192.png",
         badge: "/icons/icon-192.png",
-        tag: data.tag || "life-os",
+        tag,
+        renotify: false,
         data: { url: data.url || "/" },
-        vibrate: [80, 40, 80],
       });
     })(),
   );
 });
 
 self.addEventListener("notificationclick", (event) => {
-  event.notification.close();
+  const tag = event.notification.tag;
   const url = event.notification.data?.url || "/";
+  event.notification.close();
   event.waitUntil(
-    self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((clientsList) => {
+    (async () => {
+      const shown = await self.registration.getNotifications();
+      shown.filter((item) => !tag || item.tag === tag).forEach((item) => item.close());
+      const clientsList = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       for (const client of clientsList) {
         if ("focus" in client) {
-          client.navigate(url);
-          return client.focus();
+          await client.focus();
+          if ("navigate" in client) {
+            try {
+              await client.navigate(url);
+            } catch {
+              // Focusing the existing window is enough if navigation is blocked.
+            }
+          }
+          return;
         }
       }
-      return self.clients.openWindow(url);
-    }),
+      await self.clients.openWindow(url);
+    })(),
   );
 });

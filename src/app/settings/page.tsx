@@ -55,7 +55,8 @@ export default function SettingsPage() {
         quietHoursStart: form.get("quietStart"),
         quietHoursEnd: form.get("quietEnd"),
         notificationIntensity: form.get("intensity"),
-        notificationPaused: form.get("paused") === "on",
+        notificationLevel: form.get("noticeLevel"),
+        notificationPaused: form.get("noticeLevel") === "off" || form.get("paused") === "on",
         emergencyMode: form.get("emergency") === "on",
         primaryModel: form.get("primary"),
         fallbackModel: form.get("fallback"),
@@ -156,6 +157,13 @@ export default function SettingsPage() {
               <option value="low">Low</option>
               <option value="normal">Normal</option>
               <option value="high">High</option>
+            </select>
+          </Field>
+          <Field label="Notification level">
+            <select className="sys-select" name="noticeLevel" defaultValue={String(s.notificationLevel ?? (s.notificationPaused ? "off" : "all"))}>
+              <option value="all">All</option>
+              <option value="important">Important only</option>
+              <option value="off">Off</option>
             </select>
           </Field>
           <label className="row"><input type="checkbox" name="paused" defaultChecked={Boolean(s.notificationPaused)} /> Pause notifications</label>

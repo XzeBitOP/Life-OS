@@ -2,7 +2,6 @@ import { query } from "./db";
 import { canUseRestDay, shouldEnterPenalty } from "./rules";
 import { getProfile, getSettings } from "./settings";
 import { localDate, monthKey, weekdayIndex, zonedDate } from "./time";
-import { sendPush } from "./push";
 
 const DONE = new Set(["completed", "partially_completed", "excused"]);
 
@@ -204,11 +203,12 @@ async function emit(kind: string, date: string, title: string, body: string, url
   );
   if (inserted.length === 0) return false;
   await query(
-    `insert into notifications (local_date, level, title, body, scheduled_for, sent_at)
-     values ($1, 3, $2, $3, now(), now())`,
-    [date, title, body],
+    `insert into notifications (local_date, level, title, body, scheduled_for, dedupe_key)
+     values ($1, 3, $2, $3, now(), $4)
+     on conflict do nothing`,
+    [date, title, body, `event:${kind}:${date}`],
   );
-  await sendPush({ title, body, url, tag: `lifeos-${kind}-${date}` });
+  void url;
   return true;
 }
 

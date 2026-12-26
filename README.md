@@ -13,8 +13,8 @@ This is a self-enforced ledger. It does not move bank money or block payments.
 - Shift logging that never imposes a fixed sleep schedule
 - Fitness, cigarette taper tracking with a one-tap +1 logger, energy-drink tracking, study, content pipeline, Sadhana, and social practice
 - AI coach through OpenRouter, with a local fallback when the key is missing or both models fail
-- Installable PWA, in-app notification popups with a synthesised chime, and Web Push
-- Cron endpoint that catches up due reminders, escalations, daily-quest transitions, and the weekly report
+- Installable PWA, a single in-app notice banner, and Web Push
+- Cron endpoint that sends each due reminder once, drops reminders older than an hour, and combines one hourly push
 - Weekly schedule in IST: gym slots, a 06:00 tube workout, hospital time that stays usable for quests, a 23:00 quest deadline, and quiet hours about 23:30–06:00
 - Weekly progression: if a target was met across the week, the report can suggest one step up. You accept or decline. Auto-accept is off for every area. Sadhana is never suggested or raised by the system.
 
@@ -70,7 +70,7 @@ npm start
 4. Deploy. The build runs `next build` and then `node scripts/migrate.mjs`. If `DATABASE_URL` is not set yet, the migration step logs that it is skipping and exits 0, so the first deploy can succeed before Postgres is attached. The app applies pending migrations on the first query once the database is available.
 5. Cron is defined in `vercel.json` as 24 daily jobs on `/api/cron`, one for each UTC hour (`0 0 * * *` through `0 23 * * *`). Vercel sends `Authorization: Bearer $CRON_SECRET`.
 
-The Hobby plan allows many cron jobs, but each job may run only once per day, and it may start anywhere inside its scheduled UTC hour. Each `/api/cron` run therefore sends every reminder, escalation, daily-quest or penalty transition, and weekly report that has become due and has not been sent yet. Quiet hours defer a non-critical notice to the next allowed window. Details are in [docs/cron.md](docs/cron.md).
+The Hobby plan allows many cron jobs, but each job may run only once per day, and it may start anywhere inside its scheduled UTC hour. Each `/api/cron` run sends reminders that became due in the last hour and have not been sent yet. Older missed reminders are dropped. Several due items become one push. Quiet hours hold a fresh reminder only while it is still inside that one-hour window. Opening the app does not send push. Details are in [docs/cron.md](docs/cron.md).
 
 An external scheduler can call `/api/cron` more often with the same `CRON_SECRET`.
 
@@ -81,7 +81,7 @@ An external scheduler can call `/api/cron` more often with the same `CRON_SECRET
 3. On iPhone, iOS 16.4 or later: Share → Add to Home Screen, open the icon, then Enable notifications. Safari will not grant push permission to a normal tab.
 4. Use Send test notification.
 
-When the app is open, a due reminder appears as a system NOTIFICATION dialog and plays the chime, unless muted. When the app is closed, the operating system shows the push notification. Custom notification sounds are not available on every platform; the chime is guaranteed inside the app.
+When the app is open, at most one notice banner appears. Extra notices stay behind a SYSTEM badge until you open or clear them. The banner can be dismissed with one tap and also hides on its own. When the app is closed, the operating system shows one tagged push notification. Tapping it focuses the existing LIFE OS window. Settings can limit notices to All, Important only, or Off.
 
 ## Tests
 
@@ -89,4 +89,4 @@ When the app is open, a due reminder appears as a system NOTIFICATION dialog and
 npm test
 ```
 
-The unit tests cover the earning cap, spending rules, quiet hours, emergency reminder suppression, smoke-free streaks, cigarette taper counts, levelling, the Hobby cron list, and cron catch-up windows.
+The unit tests cover the earning cap, spending rules, quiet hours, emergency reminder suppression, smoke-free streaks, cigarette taper counts, levelling, the Hobby cron list, cron catch-up windows, and reminder dedupe.

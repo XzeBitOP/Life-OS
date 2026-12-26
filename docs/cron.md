@@ -25,10 +25,12 @@ Because a Hobby invocation can land anywhere in its UTC hour, each run catches u
 
 1. It looks back to the local date of the last successful run, up to 7 days.
 2. For each of those dates it creates the day's commitment logs, schedules reminder levels that are not already stored, and evaluates the daily quest.
-3. It sends every unsent reminder, escalation, daily-quest notice, penalty transition, and weekly report whose time has arrived.
-4. Unique keys stop a second send: commitment reminders are unique per commitment, date, and level, and system events are unique per kind and date.
-5. Quiet hours and sleep blocks defer a non-critical notice to the next allowed window. Craving SOS and other critical titles still send.
-6. The Sunday weekly report is due from Sunday in the profile timezone. If that Sunday was missed, a later run still generates and announces it once.
+3. It sends unsent reminders, escalations, daily-quest notices, penalty transitions, and the weekly report only when they became due within the last hour.
+4. A reminder older than one hour is marked dropped and is not sent late.
+5. Unique dedupe keys stop a second send: each commitment reminder is unique per commitment, date, and level, and each system event is unique per kind and date. A sent marker is stored before the push goes out.
+6. One cron run sends at most one combined push. Quiet hours and sleep blocks hold a still-fresh notice. A notice that ages past one hour during quiet hours is dropped instead of bursting later. Craving SOS and other critical titles still send.
+7. The Sunday weekly report is due from Sunday in the profile timezone. If that Sunday was missed, a later run still generates and announces it once.
+8. Opening the app reads the notice inbox. It does not call `/api/cron` and does not send push.
 
 The first successful run with no previous timestamp looks back one local day.
 
